@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NeatBook — Account Security</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/png" href="../assets/app_icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <main class="centered-page">
+    <section class="glass-card auth-card" aria-live="polite">
+      <div class="auth-logo-wrap">
+        <a href="../" aria-label="NeatBook Home">
+          <img src="../assets/app_icon.png" alt="NeatBook logo" />
+        </a>
+        <div class="brand-wordmark"><span class="neat">Neat</span><span class="book">Book</span></div>
+      </div>
+
+      <!-- Loading State -->
+      <div id="view-loading">
+        <div class="spinner" role="status" aria-label="Loading"></div>
+        <h1 class="auth-title" id="loading-title">Checking Your Link...</h1>
+        <p class="auth-subtitle" id="loading-subtitle">
+          Please wait a moment while we verify your security link.
+        </p>
+      </div>
+
+      <!-- Reset Password Form State -->
+      <div id="view-reset-form" class="hidden">
+        <div class="state-icon gold">&#128273;</div>
+        <h1 class="auth-title">Create a New Password</h1>
+        <p class="auth-subtitle">
+          Choose a strong new password for your NeatBook account.
+        </p>
+        <div style="text-align: center;">
+          <span class="email-pill" id="reset-email-pill"></span>
+        </div>
+
+        <div id="reset-error-box" class="alert-box error hidden" role="alert"></div>
+
+        <form id="reset-password-form" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="new-password">New Password</label>
+            <div class="input-wrap">
+              <input
+                id="new-password"
+                class="form-input"
+                type="password"
+                autocomplete="new-password"
+                placeholder="At least 6 characters"
+                required
+                minlength="6"
+              />
+              <button
+                type="button"
+                class="toggle-pass-btn"
+                data-toggle-target="new-password"
+                aria-label="Show or hide new password"
+              >
+                Show
+              </button>
+            </div>
+            <div class="strength-meter" id="strength-meter">
+              <div class="strength-bar-track">
+                <div class="strength-bar-fill" id="strength-fill"></div>
+              </div>
+              <div class="strength-text" id="strength-text">
+                Tip: Use at least 8 characters with letters and numbers.
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="confirm-password">Confirm New Password</label>
+            <div class="input-wrap">
+              <input
+                id="confirm-password"
+                class="form-input"
+                type="password"
+                autocomplete="new-password"
+                placeholder="Re-enter your new password"
+                required
+                minlength="6"
+              />
+              <button
+                type="button"
+                class="toggle-pass-btn"
+                data-toggle-target="confirm-password"
+                aria-label="Show or hide confirm password"
+              >
+                Show
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" id="reset-submit-btn" class="btn btn-primary btn-block">
+            Save New Password
+          </button>
+        </form>
+      </div>
+
+      <!-- Success State (Verify Email / Reset Password / Recover Email) -->
+      <div id="view-success" class="hidden">
+        <div class="state-icon emerald">&#10003;</div>
+        <h1 class="auth-title" id="success-title">All Done!</h1>
+        <p class="auth-subtitle" id="success-subtitle"></p>
+        <div class="alert-box info" id="success-tip"></div>
+        <a href="../" class="btn btn-primary btn-block">Visit NeatBook Home</a>
+      </div>
+
+      <!-- Error / Expired / Missing Code State -->
+      <div id="view-error" class="hidden">
+        <div class="state-icon danger" id="error-icon">&#9888;</div>
+        <h1 class="auth-title" id="error-title">Link Expired or Invalid</h1>
+        <p class="auth-subtitle" id="error-subtitle"></p>
+        <div class="alert-box error hidden" id="error-guidance"></div>
+        <a href="../" class="btn btn-secondary btn-block">Back to NeatBook Home</a>
+      </div>
+
+      <div style="text-align: center; margin-top: 24px;">
+        <div class="company-signature">BASOBASO SOFTWARES</div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
+    import {
+      getAuth,
+      applyActionCode,
+      verifyPasswordResetCode,
+      confirmPasswordReset,
+    } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
+
+    // Public NeatBook Web configuration
+    const appConfig = {
+      apiKey: 'AIzaSyBZVqQ_Xngvx4g4nlZi451IT15656DBf6E',
+      authDomain: 'neettracker-6916f.firebaseapp.com',
+      projectId: 'neettracker-6916f',
+      appId: '1:971169137890:web:0220c4e1da9a177b364abb',
+    };
+
+    const app = initializeApp(appConfig);
+    const auth = getAuth(app);
+
+    // Parse query parameters and immediately scrub sensitive action tokens from the URL bar
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get('mode') || '';
+    const oobCode = params.get('oobCode') || '';
+    if (window.location.search) {
+      try {
+        window.history.replaceState({}, document.title, window.location.pathname);
+      } catch (_) {}
+    }
+
+    const views = {
+      loading: document.getElementById('view-loading'),
+      resetForm: document.getElementById('view-reset-form'),
+      success: document.getElementById('view-success'),
+      error: document.getElementById('view-error'),
+    };
+
+    function showView(name) {
+      Object.entries(views).forEach(([key, el]) => {
+        if (key === name) el.classList.remove('hidden');
+        else el.classList.add('hidden');
+      });
+    }
+
+    function showSuccess(title, subtitle, tip) {
+      document.getElementById('success-title').textContent = title;
+      document.getElementById('success-subtitle').textContent = subtitle;
+      const tipEl = document.getElementById('success-tip');
+      tipEl.textContent = tip;
+      showView('success');
+    }
+
+    function showError(title, subtitle, guidance = '') {
+      document.getElementById('error-title').textContent = title;
+      document.getElementById('error-subtitle').textContent = subtitle;
+      const guidanceEl = document.getElementById('error-guidance');
+      if (guidance) {
+        guidanceEl.textContent = guidance;
+        guidanceEl.classList.remove('hidden');
+      } else {
+        guidanceEl.classList.add('hidden');
+      }
+      showView('error');
+    }
+
+    function friendlyAuthError(err, fallback) {
+      const code = (err && err.code) ? String(err.code).toLowerCase() : '';
+      if (code.includes('expired-action-code')) {
+        return 'This link has expired. For your safety, links only stay active for a short time.';
+      }
+      if (code.includes('invalid-action-code')) {
+        return 'This link is no longer valid or has already been used.';
+      }
+      if (code.includes('weak-password')) {
+        return 'Please choose a stronger password with at least 6 characters.';
+      }
+      if (code.includes('user-disabled')) {
+        return 'This account is currently disabled. Please contact your shop owner or NeatBook support.';
+      }
+      if (code.includes('network-request-failed')) {
+        return 'Could not connect right now. Please check your internet connection and try again.';
+      }
+      if (code.includes('too-many-requests')) {
+        return 'Too many attempts in a short time. Please wait a minute and try again.';
+      }
+      return fallback;
+    }
+
+    // Show / Hide password toggles
+    document.querySelectorAll('.toggle-pass-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.getAttribute('data-toggle-target');
+        const input = document.getElementById(targetId);
+        if (!input) return;
+        const showing = input.type === 'text';
+        input.type = showing ? 'password' : 'text';
+        btn.textContent = showing ? 'Show' : 'Hide';
+      });
+    });
+
+    // Live password strength indicator
+    const newPassInput = document.getElementById('new-password');
+    const confirmPassInput = document.getElementById('confirm-password');
+    const strengthFill = document.getElementById('strength-fill');
+    const strengthText = document.getElementById('strength-text');
+
+    function evaluateStrength(pw) {
+      if (!pw) {
+        return { pct: 0, color: 'transparent', label: 'Tip: Use at least 8 characters with letters and numbers.' };
+      }
+      let score = 0;
+      if (pw.length >= 6) score++;
+      if (pw.length >= 8) score++;
+      if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score++;
+      if (/\d/.test(pw)) score++;
+      if (/[^A-Za-z0-9]/.test(pw)) score++;
+
+      if (pw.length < 6) {
+        return { pct: 20, color: '#f87171', label: 'Too short — use at least 6 characters.' };
+      }
+      if (score <= 2) {
+        return { pct: 45, color: '#fbbf24', label: 'Fair — add numbers or uppercase letters to make it stronger.' };
+      }
+      if (score <= 3) {
+        return { pct: 75, color: '#34d399', label: 'Good password.' };
+      }
+      return { pct: 100, color: '#10b981', label: 'Strong password!' };
+    }
+
+    if (newPassInput) {
+      newPassInput.addEventListener('input', () => {
+        const result = evaluateStrength(newPassInput.value);
+        strengthFill.style.width = `${result.pct}%`;
+        strengthFill.style.backgroundColor = result.color;
+        strengthText.textContent = result.label;
+      });
+    }
+
+    async function handleVerifyEmail(code) {
+      document.getElementById('loading-title').textContent = 'Confirming Your Email...';
+      document.getElementById('loading-subtitle').textContent =
+        'Hold on for a second while we activate your NeatBook account.';
+      try {
+        await applyActionCode(auth, code);
+        showSuccess(
+          'Email Address Confirmed!',
+          'Your NeatBook account is now active and ready to use.',
+          'You can close this page and return to the NeatBook app on your phone. It will unlock automatically within a few seconds.'
+        );
+      } catch (err) {
+        showError(
+          'Confirmation Link Expired or Used',
+          friendlyAuthError(err, 'This confirmation link could not be used.'),
+          'If you already confirmed your email, open NeatBook and tap "I\'ve Confirmed My Email". Otherwise, tap "Resend Confirmation Email" inside the app to get a fresh link.'
+        );
+      }
+    }
+
+    async function handleResetPassword(code) {
+      document.getElementById('loading-title').textContent = 'Checking Reset Link...';
+      document.getElementById('loading-subtitle').textContent =
+        'Making sure your password reset link is still active.';
+      try {
+        const accountEmail = await verifyPasswordResetCode(auth, code);
+        document.getElementById('reset-email-pill').textContent = accountEmail;
+        showView('resetForm');
+
+        const form = document.getElementById('reset-password-form');
+        const errBox = document.getElementById('reset-error-box');
+        const submitBtn = document.getElementById('reset-submit-btn');
+
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          errBox.classList.add('hidden');
+          const pw = newPassInput.value;
+          const confirmPw = confirmPassInput.value;
+
+          if (pw.length < 6) {
+            errBox.textContent = 'Your new password must be at least 6 characters long.';
+            errBox.classList.remove('hidden');
+            newPassInput.focus();
+            return;
+          }
+          if (pw !== confirmPw) {
+            errBox.textContent = 'The two passwords do not match. Please check and try again.';
+            errBox.classList.remove('hidden');
+            confirmPassInput.focus();
+            return;
+          }
+
+          submitBtn.disabled = true;
+          submitBtn.textContent = 'Saving New Password...';
+
+          try {
+            await confirmPasswordReset(auth, code, pw);
+            showSuccess(
+              'Password Updated!',
+              'Your new NeatBook password has been saved securely.',
+              'You can now close this page, open the NeatBook app, and sign in with your new password.'
+            );
+          } catch (submitErr) {
+            errBox.textContent = friendlyAuthError(
+              submitErr,
+              'We could not save your new password right now. Please request a fresh reset link from NeatBook.'
+            );
+            errBox.classList.remove('hidden');
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Save New Password';
+          }
+        });
+      } catch (err) {
+        showError(
+          'Password Reset Link Expired',
+          friendlyAuthError(err, 'This password reset link is no longer valid.'),
+          'Open the NeatBook app, tap "Forgot Password?" on the Sign In screen, and we will send you a fresh link.'
+        );
+      }
+    }
+
+    async function handleRecoverEmail(code) {
+      document.getElementById('loading-title').textContent = 'Restoring Your Email...';
+      try {
+        await applyActionCode(auth, code);
+        showSuccess(
+          'Email Address Restored',
+          'Your previous email address has been restored on your NeatBook account.',
+          'For extra safety, we recommend signing in and updating your password inside NeatBook.'
+        );
+      } catch (err) {
+        showError(
+          'Recovery Link Expired',
+          friendlyAuthError(err, 'This recovery link could not be completed.'),
+          'Please contact NeatBook support if you still need help accessing your account.'
+        );
+      }
+    }
+
+    // Main entry router
+    if (!mode || !oobCode) {
+      showError(
+        'NeatBook Account Security',
+        'This page is used automatically when you tap a confirmation or password reset link sent to your email by NeatBook.',
+        'Need to reset your password or confirm your email? Open the NeatBook app to request a fresh link.'
+      );
+    } else if (mode === 'verifyEmail') {
+      handleVerifyEmail(oobCode);
+    } else if (mode === 'resetPassword') {
+      handleResetPassword(oobCode);
+    } else if (mode === 'recoverEmail') {
+      handleRecoverEmail(oobCode);
+    } else {
+      showError(
+        'Unrecognized Link',
+        'This link does not match a supported NeatBook account action.',
+        'Please open the NeatBook app and request a new email link.'
+      );
+    }
+  </script>
+</body>
+</html>
